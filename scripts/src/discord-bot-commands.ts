@@ -1,8 +1,10 @@
+import {cleanupCommand} from "./chat-cleanup";
 import { PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 
 const administrator = PermissionFlagsBits.Administrator;
 
 export const commandBuilders = [
+  cleanupCommand,
   new SlashCommandBuilder()
     .setName("알림")
     .setDescription("현재 채널에 알림을 등록하거나 삭제·테스트합니다.")

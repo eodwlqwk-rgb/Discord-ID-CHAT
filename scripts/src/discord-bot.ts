@@ -1,3 +1,4 @@
+import {handleCleanup} from "./chat-cleanup";
 import {handleAlert,monitor} from "./discord-alerts";
 import {
   ActionRowBuilder,
@@ -592,6 +593,7 @@ async function handleChatCommand(
     return;
   }
 
+  if (interaction.commandName === "삭제") return handleCleanup(interaction);
   if (interaction.commandName === "알림") return handleAlert(interaction);
   if (interaction.commandName === "전달") {
     const subcommand = interaction.options.getSubcommand();

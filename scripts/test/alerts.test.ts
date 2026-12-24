@@ -10,7 +10,7 @@ test("기존 명령어와 알림 태그", () => {
   const names = commandBuilders.map((c) => c.toJSON().name);
   assert.deepEqual(
     names.sort(),
-    ["전달", "태그", "별명", "역할", "알림"].sort(),
+    ["전달", "태그", "별명", "역할", "알림", "삭제"].sort(),
   );
 });
 test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", async (t) => {
