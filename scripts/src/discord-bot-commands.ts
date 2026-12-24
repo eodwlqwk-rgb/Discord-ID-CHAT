@@ -4,6 +4,35 @@ const administrator = PermissionFlagsBits.Administrator;
 
 export const commandBuilders = [
   new SlashCommandBuilder()
+    .setName("알림")
+    .setDescription("현재 채널에 알림을 등록하거나 삭제·테스트합니다.")
+    .setDefaultMemberPermissions(administrator)
+    .addStringOption((o) =>
+      o
+        .setName("태그")
+        .setDescription("알림 플랫폼")
+        .setRequired(true)
+        .addChoices(
+          { name: "유튜브", value: "유튜브" },
+          { name: "치지직", value: "치지직" },
+        ),
+    )
+    .addStringOption((o) =>
+      o
+        .setName("링크")
+        .setDescription("등록할 채널 URL (등록 시 필수)")
+        .setMaxLength(512),
+    )
+    .addStringOption((o) =>
+      o
+        .setName("작업")
+        .setDescription("링크 없이 삭제 또는 테스트")
+        .addChoices(
+          { name: "삭제", value: "삭제" },
+          { name: "테스트", value: "테스트" },
+        ),
+    ),
+  new SlashCommandBuilder()
     .setName("전달")
     .setDescription("현재 채널의 메시지 전달 설정을 관리합니다.")
     .setDefaultMemberPermissions(administrator)

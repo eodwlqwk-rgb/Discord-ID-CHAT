@@ -1,3 +1,4 @@
+import type { Subscription } from "./alert-sources";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,19 +30,21 @@ export interface NicknamePanelRecord {
 
 export interface BotStoreData {
   version: 1;
+  alerts: Subscription[];
   relayChannels: RelayChannelRecord[];
   reactionRoleMappings: ReactionRoleRecord[];
   nicknamePanels: NicknamePanelRecord[];
 }
 
-const storeDirectory = fileURLToPath(
-  new URL("../../.discord-bot-data/", import.meta.url),
-);
+const storeDirectory =
+  process.env.DISCORD_BOT_DATA_DIR ||
+  fileURLToPath(new URL("../../.discord-bot-data/", import.meta.url));
 const storePath = path.join(storeDirectory, "store.json");
 
 function emptyStore(): BotStoreData {
   return {
     version: 1,
+    alerts: [],
     relayChannels: [],
     reactionRoleMappings: [],
     nicknamePanels: [],
@@ -53,6 +56,7 @@ function isBotStoreData(value: unknown): value is BotStoreData {
   const candidate = value as Partial<BotStoreData>;
   return (
     candidate.version === 1 &&
+    (candidate.alerts === undefined || Array.isArray(candidate.alerts)) &&
     Array.isArray(candidate.relayChannels) &&
     Array.isArray(candidate.reactionRoleMappings) &&
     Array.isArray(candidate.nicknamePanels)
@@ -80,6 +84,7 @@ export async function loadBotStore(): Promise<void> {
     if (!isBotStoreData(parsed)) {
       throw new Error(`Invalid bot data file format at ${storePath}`);
     }
+    parsed.alerts ??= [];
     store = parsed;
   } catch (error) {
     if (

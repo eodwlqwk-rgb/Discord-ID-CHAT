@@ -1,3 +1,4 @@
+import {handleAlert,monitor} from "./discord-alerts";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -591,6 +592,7 @@ async function handleChatCommand(
     return;
   }
 
+  if (interaction.commandName === "알림") return handleAlert(interaction);
   if (interaction.commandName === "전달") {
     const subcommand = interaction.options.getSubcommand();
     await configureRelayChannel(
@@ -923,7 +925,15 @@ async function handleNicknameSubmit(
   }
 }
 
+let stopAlerts: (() => void) | undefined;
+client.on(Events.ChannelDelete, (channel) => {
+  void updateBotStore(d => {
+    d.alerts = d.alerts.filter(a => a.channel !== channel.id);
+  }).catch(() => logger.warn("Could not remove channel alerts"));
+});
+
 client.once(Events.ClientReady, async (readyClient) => {
+  stopAlerts = monitor(readyClient, message => logger.warn(message));
   logger.info(
     {
       botUserId: readyClient.user.id,
@@ -1024,6 +1034,7 @@ client.on(Events.Error, (error) => {
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, "Stopping Discord bot");
+  stopAlerts?.();
   client.destroy();
   await flushBotStore();
 }
