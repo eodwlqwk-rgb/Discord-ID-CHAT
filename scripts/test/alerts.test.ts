@@ -179,6 +179,16 @@ test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", as
   await loadBotStore();
   await poll(client, yt, () => {});
   assert.equal(sent.length, 5);
+  for (const [, message] of sent.slice(3)) {
+    assert.equal(message.content, "@everyone");
+    assert.deepEqual(message.allowedMentions.parse, ["everyone"]);
+    assert.ok(["a", "b"].includes(message.embeds[0].toJSON().title));
+  }
+  assert.match(await run("1", yt, undefined, "테스트"), /✅/);
+  const preview = sent.pop()[1];
+  assert.equal(preview.content, "@everyone");
+  assert.deepEqual(preview.allowedMentions.parse, []);
+  assert.ok(preview.embeds[0].toJSON().title);
   assert.deepEqual((await readBotStore()).relayChannels, legacy.relayChannels);
 
   assert.deepEqual(

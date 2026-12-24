@@ -45,7 +45,7 @@ export function payload(sub: Subscription, n: Notice, test = false) {
   const thumb = image(n.image);
   if (thumb) embed.setImage(thumb);
   return {
-    content: "@everyone " + (test ? "[테스트] " : "") + title,
+    content: yt ? "@everyone" : "@everyone " + (test ? "[테스트] " : "") + title,
     embeds: [embed],
     allowedMentions: { parse: test ? [] : ["everyone" as const] },
     ...(test
