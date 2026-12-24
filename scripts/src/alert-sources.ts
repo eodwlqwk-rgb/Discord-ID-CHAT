@@ -26,12 +26,23 @@ export interface Subscription {
 export class InputError extends Error {}
 
 async function request(url: string) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(10000),
-    redirect: "error",
-  });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  return (await response.json()) as any;
+  const label = url.startsWith(service) ? "치지직" : "유튜브";
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(10000),
+      redirect: "error",
+    });
+    if (!response.ok)
+      throw new InputError(
+        label + " API 요청 실패 (HTTP " + response.status + ")",
+      );
+    return (await response.json()) as any;
+  } catch (e) {
+    if (e instanceof InputError) throw e;
+    throw new InputError(
+      label + " API 연결 또는 응답 오류입니다. 서버 네트워크를 확인해 주세요.",
+    );
+  }
 }
 
 function youtube(resource: string, params: Record<string, string>) {
@@ -46,6 +57,22 @@ function youtube(resource: string, params: Record<string, string>) {
 }
 
 const service = "https://api.chzzk.naver.com/service/";
+async function profile(id: string) {
+  const { content: c } = await request(service + "v1/channels/" + id);
+  if (c?.channelId !== id || !c.channelName)
+    throw new InputError("치지직 채널 정보를 확인할 수 없습니다.");
+  return c;
+}
+async function detail(id: string) {
+  const data = await request(service + "v3/channels/" + id + "/live-detail");
+  const c = data.content;
+  if (data.code !== 200) throw new InputError("치지직 방송 상태 조회 실패");
+  const reported = c?.channel?.channelId ?? c?.channelId;
+  if (reported && reported !== id)
+    throw new InputError("치지직 방송 채널 ID 불일치");
+  return c;
+}
+
 export async function resolveSource(tag: Tag, raw: string): Promise<Source> {
   const invalid = new InputError("올바르지 않은 채널 링크입니다.");
   let url: URL, path: string;
@@ -62,9 +89,17 @@ export async function resolveSource(tag: Tag, raw: string): Promise<Source> {
   if (yt !== (tag === "유튜브"))
     throw new InputError("선택한 태그와 링크의 플랫폼이 일치하지 않습니다.");
   if (!yt) {
-    const id = path.match(/^\/(?:live\/)?([a-f0-9]{32})$/i)?.[1]?.toLowerCase();
+    const id = path
+      .match(
+        /^\/(?:live\/)?([a-f0-9]{32})(?:\/(?:live|videos|clips|community|about))?$/i,
+      )?.[1]
+      ?.toLowerCase();
     if (!id) throw invalid;
-    const { content: c } = await request(service + "v1/channels/" + id);
+    const c = await profile(id).catch(async (error) => {
+      const fallback = await detail(id);
+      if (!fallback?.channel) throw error;
+      return fallback.channel;
+    });
     if (c?.channelId !== id || !c.channelName) throw invalid;
     return {
       tag,
@@ -98,20 +133,21 @@ export async function latest(
   since = Infinity,
 ): Promise<Notice[]> {
   if (source.tag === "치지직") {
-    const data = await request(
-      service + "v3/channels/" + source.id + "/live-detail",
-    );
-    const c = data.content;
-    if (data.code !== 200) throw new Error("CHZZK unavailable");
+    const channel = await profile(source.id).catch(() => undefined);
+    if (channel?.openLive === false) return [];
+    const c = await detail(source.id);
+    if (!c && channel?.openLive)
+      throw new InputError("치지직 방송 상세 정보가 아직 없습니다.");
     if (!c || c.status === "CLOSE" || c.status === "CLOSED") return [];
     if (c.status !== "OPEN" || !c.liveId)
-      throw new Error("Unknown live status");
+      throw new InputError("치지직 방송 상태를 확인할 수 없습니다.");
     const time = Date.parse(
       String(c.openDate)
         .replace(" ", "T")
         .replace(/(T\d\d:\d\d:\d\d)$/, "$1+09:00"),
     );
-    if (!Number.isFinite(time)) throw new Error("Missing start time");
+    if (!Number.isFinite(time))
+      throw new InputError("치지직 방송 시작 시각을 확인할 수 없습니다.");
     return [
       {
         id: String(c.liveId),

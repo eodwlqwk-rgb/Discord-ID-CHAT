@@ -125,7 +125,8 @@ export async function handleAlert(i: ChatInputCommandInteraction) {
     if (sub) throw duplicate;
     const source = await resolveSource(tag, link!);
     const since = Date.now();
-    const items = await latest(source);
+    // CHZZK openDate filters out sessions already running at registration.
+    const items = tag === "치지직" ? [] : await latest(source);
     await updateBotStore((d) => {
       if (d.alerts.some(matches)) throw duplicate;
       d.alerts.push({
@@ -138,7 +139,9 @@ export async function handleAlert(i: ChatInputCommandInteraction) {
         pending: [],
       });
     });
-    return tag + " 알림이 등록되었습니다.";
+    return (
+      tag + " 알림이 등록되었습니다. " + source.name + " → <#" + channel + ">"
+    );
   }
   const message = await run().then(
     (s) => "✅ " + s,
@@ -172,7 +175,17 @@ export async function poll(
       groups.set(a.source.id, list);
     }
   for (const group of groups.values()) {
-    const ids = new Set(group.map((a) => a.uid));
+    const registrations = new Map(group.map((a) => [a.uid, a]));
+    const belongs = (a: Subscription) => {
+      const original = registrations.get(a.uid);
+      return (
+        original &&
+        a.channel === original.channel &&
+        a.guild === original.guild &&
+        a.source.tag === tag &&
+        a.source.id === group[0].source.id
+      );
+    };
     try {
       const items = await latest(
         group[0].source,
@@ -189,17 +202,17 @@ export async function poll(
         )
       ) {
         await updateBotStore((d) => {
-          for (const a of d.alerts) if (ids.has(a.uid)) enqueue(a, items);
+          for (const a of d.alerts) if (belongs(a)) enqueue(a, items);
         });
       }
-    } catch {
-      warn(tag + " 조회 실패");
+    } catch (error) {
+      warn(error instanceof InputError ? error.message : tag + " 조회 실패");
     }
-    for (const uid of ids) {
+    for (const uid of registrations.keys()) {
       while (client.isReady()) {
         const a = (await readBotStore()).alerts.find((s) => s.uid === uid);
         const n = a?.pending[0];
-        if (!a || !n) break;
+        if (!a || !n || !belongs(a)) break;
         try {
           await target(client, a.guild, a.channel).send(payload(a, n));
           await updateBotStore((d) => {

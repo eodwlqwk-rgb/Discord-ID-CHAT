@@ -35,15 +35,32 @@ test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", as
     calls = 0,
     fail = false;
   let videos = ["old"];
+  const other = "b".repeat(32);
+  let offline = true;
   const sent: any[] = [];
   t.mock.method(globalThis, "fetch", async (raw: string) => {
     const u = new URL(raw);
     if (raw.includes("live-detail")) {
       calls++;
+      if (raw.includes(other))
+        return Response.json({
+          code: 200,
+          content: {
+            ...live,
+            channel: { channelId: other },
+            liveTitle: "second",
+          },
+        });
       return Response.json({ code: 200, content: live });
     }
     if (raw.includes("chzzk"))
-      return Response.json({ content: { channelId: id, channelName: "name" } });
+      return Response.json({
+        content: {
+          channelId: raw.includes(other) ? other : id,
+          channelName: "name",
+          openLive: raw.includes(other) ? !offline : undefined,
+        },
+      });
     if (u.pathname.endsWith("/channels"))
       return Response.json({
         items: [
@@ -154,4 +171,28 @@ test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", as
   await poll(client, yt, () => {});
   assert.equal(sent.length, 5);
   assert.deepEqual((await readBotStore()).relayChannels, legacy.relayChannels);
+
+  assert.deepEqual(
+    sent.slice(3).map((x) => x[0]),
+    ["1", "1"],
+  );
+  const second = "https://chzzk.naver.com/live/" + other;
+  assert.match(await run("1", ch, second), /✅/);
+  calls = 0;
+  assert.match(await run("1", ch, undefined, "테스트"), /✅/);
+  assert.equal(calls, 0);
+  assert.equal(sent.pop()[0], "1");
+  offline = false;
+  live.openDate = new Date(Date.now() + 5000).toISOString();
+  await poll(client, ch, () => {});
+  assert.equal(sent.length, 6);
+  assert.equal(sent[5][0], "1");
+  assert.equal(sent[5][1].content, "@everyone second");
+  live.channel = { channelId: other };
+  live.liveId = 3;
+  const warnings: string[] = [];
+  await poll(client, ch, (m) => warnings.push(m));
+  assert.match(warnings[0], /불일치/);
+  assert.equal(sent.length, 7);
+  assert.equal(sent[6][0], "1");
 });
