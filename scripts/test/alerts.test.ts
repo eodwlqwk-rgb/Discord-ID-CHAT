@@ -38,29 +38,38 @@ test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", as
   const other = "b".repeat(32);
   let offline = true;
   const sent: any[] = [];
-  t.mock.method(globalThis, "fetch", async (raw: string) => {
+  process.env.CHZZK_CLIENT_ID = "dummy";
+  process.env.CHZZK_CLIENT_SECRET = "test";
+  t.mock.method(globalThis, "fetch", async (raw: string, opts: any) => {
     const u = new URL(raw);
-    if (raw.includes("live-detail")) {
-      calls++;
-      if (raw.includes(other))
+    if (raw.includes("chzzk")) {
+      assert.equal(u.hostname, "openapi.chzzk.naver.com");
+      assert.equal(opts.headers["Client-Secret"], "test");
+      if (u.pathname.endsWith("/channels"))
         return Response.json({
-          code: 200,
           content: {
-            ...live,
-            channel: { channelId: other },
-            liveTitle: "second",
+            data: [
+              {
+                channelId: u.searchParams.get("channelIds"),
+                channelName: "name",
+              },
+            ],
           },
         });
-      return Response.json({ code: 200, content: live });
+      calls++;
+      const data =
+        live.status === "OPEN"
+          ? [{ ...live, channelId: live.channel?.channelId || id }]
+          : [];
+      if (!offline && !u.searchParams.has("next"))
+        return Response.json({ content: { data: [], page: { next: "a+b" } } });
+      if (!offline) {
+        assert.equal(u.searchParams.get("next"), "a+b");
+        data.unshift({ ...live, channelId: other, liveTitle: "second" });
+      }
+      return Response.json({ content: { data } });
     }
-    if (raw.includes("chzzk"))
-      return Response.json({
-        content: {
-          channelId: raw.includes(other) ? other : id,
-          channelName: "name",
-          openLive: raw.includes(other) ? !offline : undefined,
-        },
-      });
+    assert.equal(opts.headers, undefined);
     if (u.pathname.endsWith("/channels"))
       return Response.json({
         items: [
@@ -180,7 +189,7 @@ test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", as
   assert.match(await run("1", ch, second), /✅/);
   calls = 0;
   assert.match(await run("1", ch, undefined, "테스트"), /✅/);
-  assert.equal(calls, 0);
+  assert.equal(calls, 1);
   assert.equal(sent.pop()[0], "1");
   offline = false;
   live.openDate = new Date(Date.now() + 5000).toISOString();
@@ -192,7 +201,7 @@ test("채널 등록·중복 방지·재시도·재시작·테스트·삭제", as
   live.liveId = 3;
   const warnings: string[] = [];
   await poll(client, ch, (m) => warnings.push(m));
-  assert.match(warnings[0], /불일치/);
+  assert.deepEqual(warnings, []);
   assert.equal(sent.length, 7);
   assert.equal(sent[6][0], "1");
 });

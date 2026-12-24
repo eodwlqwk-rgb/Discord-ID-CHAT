@@ -10,6 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readBotStore, updateBotStore } from "./discord-bot-store";
 import {
   latest,
+  broadcasts,
   resolveSource,
   InputError,
   type Subscription,
@@ -174,7 +175,25 @@ export async function poll(
       list.push(a);
       groups.set(a.source.id, list);
     }
-  for (const group of groups.values()) {
+  async function* batches(): AsyncGenerator<
+    [Subscription[], Notice[] | undefined]
+  > {
+    if (tag === "치지직") {
+      try {
+        for await (const { id, item } of broadcasts(groups.keys())) {
+          if (!client.isReady()) return;
+          yield [groups.get(id)!, [item]];
+          groups.delete(id);
+        }
+      } catch (e) {
+        warn(e instanceof InputError ? e.message : "치지직 목록 조회 실패");
+      }
+      // Still retry queued sends when offline or the feed is unavailable.
+      for (const group of groups.values())
+        if (group.some((a) => a.pending.length)) yield [group, []];
+    } else for (const group of groups.values()) yield [group, undefined];
+  }
+  for await (const [group, live] of batches()) {
     const registrations = new Map(group.map((a) => [a.uid, a]));
     const belongs = (a: Subscription) => {
       const original = registrations.get(a.uid);
@@ -187,10 +206,12 @@ export async function poll(
       );
     };
     try {
-      const items = await latest(
-        group[0].source,
-        Math.min(...group.map((a) => a.scanFrom ?? a.since)),
-      );
+      const items =
+        live ??
+        (await latest(
+          group[0].source,
+          Math.min(...group.map((a) => a.scanFrom ?? a.since)),
+        ));
       if (
         items.some((n) =>
           group.some(
